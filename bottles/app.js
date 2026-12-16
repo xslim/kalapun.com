@@ -3,7 +3,6 @@ import { readBarcodesFromImageData } from 'https://cdn.jsdelivr.net/npm/zxing-wa
 const STORAGE_KEY = 'bottle_vault_items_v1';
 const OFF_API = 'https://world.openfoodfacts.org/api/v2/product/';
 
-// Only standard retail 1D formats used on wine, beer, and spirits bottles
 const READER_OPTIONS = {
   tryHarder: true,
   formats: ['EAN-13', 'EAN-8', 'UPC-A', 'UPC-E'],
@@ -30,7 +29,7 @@ const el = {
   importFile: $('importFile'),
   dialog: $('jsonDialog'),
   dialogTitle: $('dialogTitle'),
-  jsonOutput: $('jsonOutput'),
+  dialogBody: $('dialogBody'),
   copyJsonBtn: $('copyJsonBtn')
 };
 
@@ -38,6 +37,7 @@ let bottles = loadBottles();
 let stream = null;
 let scanTimer = null;
 let torchOn = false;
+let activeJsonText = '';
 
 const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -125,7 +125,6 @@ function scanLoop() {
 
     const { videoWidth: vw, videoHeight: vh, readyState, HAVE_ENOUGH_DATA } = el.video;
     if (readyState >= HAVE_ENOUGH_DATA && vw > 0) {
-      // Crop to the center reticle band (76% width x 40% height) for fast 1D WASM decoding
       const sx = Math.floor(vw * 0.12);
       const sy = Math.floor(vh * 0.30);
       const sw = Math.floor(vw * 0.76);
@@ -225,50 +224,56 @@ async function addOrIncrementBottle(barcode, symbology) {
   setStatus(`Added "${record.name}"`, 'success');
 }
 
-async function fetchBottleMetadata(barcode, symbology) {
+async function fetchBottleMetadata(barcode, symbology, existing = null) {
   const now = new Date().toISOString();
+  const base = {
+    id: existing?.id || crypto.randomUUID?.() || String(Date.now()),
+    barcode,
+    symbology: symbology || existing?.symbology || 'unknown',
+    quantity: existing?.quantity ?? 1,
+    scannedAt: existing?.scannedAt || now,
+    updatedAt: now
+  };
+
+  let rawResponse = null;
 
   try {
     const res = await fetch(`${OFF_API}${encodeURIComponent(barcode)}.json`);
     if (res.ok) {
-      const data = await res.json();
-      if (data?.status === 1 && data.product) {
-        const p = data.product;
+      rawResponse = await res.json();
+      if (rawResponse?.status === 1 && rawResponse.product) {
+        const p = rawResponse.product;
         const lastTag = Array.isArray(p.categories_tags) && p.categories_tags.at(-1);
 
         return {
-          id: crypto.randomUUID?.() || String(Date.now()),
-          barcode,
-          symbology,
-          quantity: 1,
+          ...base,
           name: p.product_name || p.product_name_en || p.generic_name || `Bottle (${barcode})`,
           brand: p.brands || null,
           volume: p.quantity || null,
           category: lastTag ? lastTag.replace(/^en:/, '') : (p.categories || null),
           alcoholAbv: p.nutriments?.alcohol_100g ?? null,
           origin: p.countries || null,
+          imageUrl: p.image_front_url || p.image_url || p.image_front_small_url || null,
           source: 'Open Food Facts',
-          scannedAt: now,
-          updatedAt: now
+          rawApiResponse: rawResponse
         };
       }
     }
-  } catch {}
+  } catch (err) {
+    rawResponse = { error: err.message };
+  }
 
   return {
-    id: crypto.randomUUID?.() || String(Date.now()),
-    barcode,
-    symbology,
-    quantity: 1,
+    ...base,
     name: `Unlisted Bottle (${barcode})`,
     brand: null,
     volume: null,
     category: null,
     alcoholAbv: null,
     origin: null,
+    imageUrl: null,
     source: 'Local Scan',
-    scannedAt: now,
-    updatedAt: now
+    rawApiResponse: rawResponse
   };
 }
 
@@ -304,17 +309,102 @@ function renderTable() {
           <span class="bottle-name">${escapeHtml(item.name)}</span>
           <span class="bottle-sub">${escapeHtml(sub)}</span>
         </td>
-        <td><span class="qty-pill">${item.quantity}</span></td>
+        <td>
+          <div class="qty-control">
+            <button type="button" class="icon-btn" data-action="dec" title="Decrease" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
+            <span class="qty-pill">${item.quantity}</span>
+            <button type="button" class="icon-btn" data-action="inc" title="Increase">+</button>
+          </div>
+        </td>
         <td>
           <div class="row-actions">
-            <button type="button" class="icon-btn json-btn" data-action="details" title="View JSON">{ }</button>
-            <button type="button" class="icon-btn" data-action="dec" title="Decrease">−</button>
-            <button type="button" class="icon-btn" data-action="inc" title="Increase">+</button>
-            <button type="button" class="icon-btn del-btn" data-action="remove" title="Remove">✕</button>
+            <button type="button" class="icon-btn" data-action="photo" title="View Bottle Photo" ${item.imageUrl ? '' : 'disabled'}>🖼</button>
+            <button type="button" class="icon-btn info-btn" data-action="info" title="Bottle Info">ⓘ</button>
           </div>
         </td>
       </tr>`;
   }).join('');
+}
+
+function openPhotoModal(item) {
+  el.dialogTitle.textContent = item.name;
+  el.dialogBody.innerHTML = '';
+
+  const img = document.createElement('img');
+  img.src = item.imageUrl;
+  img.alt = item.name;
+  img.className = 'bottle-photo';
+  img.onerror = () => {
+    el.dialogBody.innerHTML = `<p class="empty-state">Photo could not be loaded from Open Food Facts.</p>`;
+  };
+  el.dialogBody.appendChild(img);
+  el.copyJsonBtn.hidden = true;
+  el.dialog.showModal();
+}
+
+function openInfoModal(idx) {
+  const item = bottles[idx];
+  if (!item) return;
+
+  let activeTab = 'item';
+  el.dialogTitle.textContent = item.name;
+  el.copyJsonBtn.hidden = false;
+
+  const { rawApiResponse, ...cleanItem } = item;
+  const itemJson = JSON.stringify(cleanItem, null, 2);
+  const rawJson = JSON.stringify(rawApiResponse ?? { note: 'No stored API response for this record.' }, null, 2);
+  activeJsonText = itemJson;
+
+  el.dialogBody.innerHTML = `
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" id="refetchItemBtn">↻ Re-fetch API</button>
+      <button type="button" class="btn btn-danger" id="deleteItemBtn">🗑 Delete</button>
+    </div>
+    <div class="segmented-tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="item" role="tab" aria-selected="true">Item JSON</button>
+      <button type="button" class="tab-btn" data-tab="raw" role="tab" aria-selected="false">Raw API Response</button>
+    </div>
+    <pre class="json-view" id="modalJsonPre"></pre>
+  `;
+
+  const pre = $('modalJsonPre');
+  pre.textContent = itemJson;
+
+  el.dialogBody.querySelectorAll('.tab-btn').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      activeTab = tabBtn.dataset.tab;
+      el.dialogBody.querySelectorAll('.tab-btn').forEach((b) => {
+        const isSel = b === tabBtn;
+        b.classList.toggle('active', isSel);
+        b.setAttribute('aria-selected', String(isSel));
+      });
+      activeJsonText = activeTab === 'item' ? itemJson : rawJson;
+      pre.textContent = activeJsonText;
+    });
+  });
+
+  $('refetchItemBtn').addEventListener('click', async () => {
+    if (!confirm(`Re-fetch API data for "${item.name}" (${item.barcode}) and replace current details?`)) return;
+    const btn = $('refetchItemBtn');
+    btn.disabled = true;
+    btn.textContent = 'Fetching…';
+
+    const updated = await fetchBottleMetadata(item.barcode, item.symbology, item);
+    bottles[idx] = updated;
+    saveBottles();
+    setStatus(`Updated "${updated.name}" from API.`, 'success');
+    openInfoModal(idx);
+  });
+
+  $('deleteItemBtn').addEventListener('click', () => {
+    if (!confirm(`Delete "${item.name}" from your list?`)) return;
+    bottles.splice(idx, 1);
+    saveBottles();
+    el.dialog.close();
+    setStatus(`Deleted "${item.name}".`);
+  });
+
+  if (!el.dialog.open) el.dialog.showModal();
 }
 
 el.tableBody.addEventListener('click', (e) => {
@@ -324,19 +414,17 @@ el.tableBody.addEventListener('click', (e) => {
   if (!btn || !item) return;
 
   const action = btn.dataset.action;
-  if (action === 'details') {
-    el.dialogTitle.textContent = item.name;
-    el.jsonOutput.textContent = JSON.stringify(item, null, 2);
-    el.dialog.showModal();
+  if (action === 'photo' && item.imageUrl) {
+    openPhotoModal(item);
+  } else if (action === 'info') {
+    openInfoModal(idx);
   } else if (action === 'inc') {
     item.quantity += 1;
     item.updatedAt = new Date().toISOString();
     saveBottles();
-  } else if (action === 'dec') {
-    item.quantity > 1 ? (item.quantity -= 1, item.updatedAt = new Date().toISOString()) : bottles.splice(idx, 1);
-    saveBottles();
-  } else if (action === 'remove') {
-    bottles.splice(idx, 1);
+  } else if (action === 'dec' && item.quantity > 1) {
+    item.quantity -= 1;
+    item.updatedAt = new Date().toISOString();
     saveBottles();
   }
 });
@@ -398,7 +486,7 @@ el.dialog.addEventListener('click', (e) => { if (e.target === el.dialog) el.dial
 
 el.copyJsonBtn.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(el.jsonOutput.textContent);
+    await navigator.clipboard.writeText(activeJsonText);
     el.copyJsonBtn.textContent = 'Copied ✓';
     setTimeout(() => { el.copyJsonBtn.textContent = 'Copy JSON'; }, 1500);
   } catch {}

@@ -68,7 +68,7 @@
           <tr>
             <th>Bottle</th>
             <th>Qty</th>
-            <th class="col-actions">Actions</th>
+            <th class="col-actions">Info</th>
           </tr>
         </thead>
         <tbody id="bottleTableBody"></tbody>
@@ -78,12 +78,10 @@
 
   <dialog id="jsonDialog">
     <div class="dialog-header">
-      <h3 class="dialog-title" id="dialogTitle">Structured Bottle JSON</h3>
+      <h3 class="dialog-title" id="dialogTitle">Bottle Details</h3>
       <button type="button" class="icon-btn" id="closeDialogTop" aria-label="Close">✕</button>
     </div>
-    <div class="dialog-body">
-      <pre class="json-view" id="jsonOutput"></pre>
-    </div>
+    <div class="dialog-body" id="dialogBody"></div>
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" id="copyJsonBtn">Copy JSON</button>
       <button type="button" class="btn btn-secondary" id="closeDialogBottom">Close</button>
