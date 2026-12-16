@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <title>Bottle Vault</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="nav-bar">
+    <div class="nav-top">
+      <h1 class="nav-title">Bottle Vault</h1>
+      <div class="nav-actions">
+        <button type="button" class="btn btn-secondary" id="importBtn">↑ Import</button>
+        <button type="button" class="btn btn-secondary" id="exportBtn">↓ Export</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden />
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card" aria-label="Barcode Scanner">
+      <div class="scan-controls">
+        <button type="button" class="btn btn-primary" id="scanToggleBtn">⌖ Scan Barcode</button>
+        <label class="btn btn-outline" for="photoCaptureInput" title="Snap photo of barcode">📷 Photo</label>
+        <input type="file" id="photoCaptureInput" accept="image/*" capture="environment" hidden />
+      </div>
+
+      <div class="camera-box" id="cameraBox">
+        <video id="videoEl" playsinline muted autoplay></video>
+        <div class="scan-reticle"><div class="scan-line"></div></div>
+        <div class="camera-hud">
+          <span class="hud-badge" id="detectorBadge">Hold 6–10 in from barcode</span>
+          <div class="hud-actions">
+            <button type="button" class="hud-btn" id="torchBtn" hidden>⚡ Torch</button>
+            <button type="button" class="hud-btn" id="stopScanBtn">Done</button>
+          </div>
+        </div>
+      </div>
+
+      <form class="manual-row" id="manualForm">
+        <input
+          type="text"
+          class="input-field"
+          id="barcodeInput"
+          inputmode="numeric"
+          placeholder="Enter UPC / EAN barcode…"
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-secondary">Fetch</button>
+      </form>
+
+      <div class="status-bar" id="statusBar" role="status"></div>
+    </section>
+
+    <div class="section-header">
+      <h2 class="section-title">Scanned Bottles</h2>
+      <span class="section-meta" id="summaryMeta">0 items · 0 total</span>
+    </div>
+
+    <section class="table-wrap" aria-label="Bottle Inventory List">
+      <table>
+        <thead>
+          <tr>
+            <th>Bottle</th>
+            <th>Qty</th>
+            <th class="col-actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="bottleTableBody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <dialog id="jsonDialog">
+    <div class="dialog-header">
+      <h3 class="dialog-title" id="dialogTitle">Structured Bottle JSON</h3>
+      <button type="button" class="icon-btn" id="closeDialogTop" aria-label="Close">✕</button>
+    </div>
+    <div class="dialog-body">
+      <pre class="json-view" id="jsonOutput"></pre>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" id="copyJsonBtn">Copy JSON</button>
+      <button type="button" class="btn btn-secondary" id="closeDialogBottom">Close</button>
+    </div>
+  </dialog>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
