@@ -1,14 +1,11 @@
-import { readBarcodesFromImageData } from 'https://cdn.jsdelivr.net/npm/zxing-wasm@2.1.0/dist/es/reader/index.js';
+// Propagate the cache-busting query string from index.html to imported modules
+const cacheQuery = new URL(import.meta.url).search;
+const [{ BarcodeScanner }, { fetchBottleMetadata, extractAvailableImages }] = await Promise.all([
+  import(`./barcode.js${cacheQuery}`),
+  import(`./openfoodfacts.js${cacheQuery}`)
+]);
 
 const STORAGE_KEY = 'bottle_vault_items_v1';
-const OFF_API = 'https://world.openfoodfacts.org/api/v2/product/';
-
-const READER_OPTIONS = {
-  tryHarder: true,
-  formats: ['EAN-13', 'EAN-8', 'UPC-A', 'UPC-E'],
-  maxNumberOfSymbols: 1
-};
-
 const $ = (id) => document.getElementById(id);
 
 const el = {
@@ -34,13 +31,7 @@ const el = {
 };
 
 let bottles = loadBottles();
-let stream = null;
-let scanTimer = null;
-let torchOn = false;
 let activeJsonText = '';
-
-const canvas = document.createElement('canvas');
-const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
 function loadBottles() {
   try {
@@ -77,85 +68,32 @@ function beep() {
   } catch {}
 }
 
-// --- Camera & Photo Scanning (ZXing WASM) ---
-async function startCamera() {
-  stopCamera();
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: 'environment' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-        advanced: [{ focusMode: 'continuous' }]
-      }
-    });
-
-    el.video.srcObject = stream;
-    await el.video.play();
-    el.cameraBox.classList.add('active');
-    el.scanToggleBtn.textContent = '◉ Scanning…';
-    el.badge.textContent = 'Align barcode inside frame';
-    setStatus();
-
-    const caps = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
-    el.torchBtn.hidden = !caps.torch;
-
-    scanLoop();
-  } catch (err) {
-    setStatus(`Camera error: ${err.message || err.name}`, 'error');
-  }
-}
-
-function stopCamera() {
-  clearTimeout(scanTimer);
-  scanTimer = null;
-  torchOn = false;
-  el.torchBtn.textContent = '⚡ Torch';
-  stream?.getTracks().forEach((t) => t.stop());
-  stream = null;
-  el.video.srcObject = null;
-  el.cameraBox.classList.remove('active');
-  el.scanToggleBtn.textContent = '⌖ Scan Barcode';
-}
-
-function scanLoop() {
-  const tick = async () => {
-    if (!stream) return;
-
-    const { videoWidth: vw, videoHeight: vh, readyState, HAVE_ENOUGH_DATA } = el.video;
-    if (readyState >= HAVE_ENOUGH_DATA && vw > 0) {
-      const sx = Math.floor(vw * 0.12);
-      const sy = Math.floor(vh * 0.30);
-      const sw = Math.floor(vw * 0.76);
-      const sh = Math.floor(vh * 0.40);
-
-      if (canvas.width !== sw || canvas.height !== sh) {
-        canvas.width = sw;
-        canvas.height = sh;
-      }
-
-      ctx.drawImage(el.video, sx, sy, sw, sh, 0, 0, sw, sh);
-
-      try {
-        const imageData = ctx.getImageData(0, 0, sw, sh);
-        const [hit] = await readBarcodesFromImageData(imageData, READER_OPTIONS);
-        if (hit?.text) {
-          const code = hit.text.trim();
-          beep();
-          stopCamera();
-          await addOrIncrementBottle(code, hit.format);
-          return;
-        }
-      } catch (err) {
-        el.badge.textContent = `Decoder error: ${err.message}`;
-      }
+// --- Barcode Scanner Setup ---
+const scanner = new BarcodeScanner({
+  videoEl: el.video,
+  onStateChange: ({ active, torchSupported, torchOn }) => {
+    el.cameraBox.classList.toggle('active', active);
+    el.scanToggleBtn.textContent = active ? '◉ Scanning…' : '⌖ Scan Barcode';
+    if (active) {
+      el.badge.textContent = 'Align barcode inside frame';
+      setStatus();
     }
+    el.torchBtn.hidden = !torchSupported;
+    el.torchBtn.textContent = torchOn ? '⚡ Torch On' : '⚡ Torch';
+  },
+  onError: (msg) => {
+    if (scanner.isActive) el.badge.textContent = msg;
+    else setStatus(msg, 'error');
+  },
+  onDetected: async ({ code, format }) => {
+    beep();
+    await addOrIncrementBottle(code, format);
+  }
+});
 
-    scanTimer = setTimeout(tick, 150);
-  };
-  tick();
-}
+el.scanToggleBtn.addEventListener('click', () => scanner.toggle());
+el.stopScanBtn.addEventListener('click', () => scanner.stop());
+el.torchBtn.addEventListener('click', () => scanner.toggleTorch());
 
 el.photoInput.addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
@@ -164,39 +102,17 @@ el.photoInput.addEventListener('change', async (e) => {
 
   setStatus('Reading barcode from photo…');
   try {
-    const bitmap = await createImageBitmap(file);
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    ctx.drawImage(bitmap, 0, 0);
-
-    const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-    const [hit] = await readBarcodesFromImageData(imageData, READER_OPTIONS);
-    if (!hit?.text) {
+    const hit = await scanner.decodeFile(file);
+    if (!hit) {
       setStatus('No barcode found in photo. Try closer framing with good lighting.', 'error');
       return;
     }
-
     beep();
-    await addOrIncrementBottle(hit.text.trim(), hit.format);
+    await addOrIncrementBottle(hit.code, hit.format);
   } catch (err) {
     setStatus(`Photo decode failed: ${err.message}`, 'error');
   }
 });
-
-el.torchBtn.addEventListener('click', async () => {
-  const track = stream?.getVideoTracks()[0];
-  if (!track) return;
-  try {
-    torchOn = !torchOn;
-    await track.applyConstraints({ advanced: [{ torch: torchOn }] });
-    el.torchBtn.textContent = torchOn ? '⚡ Torch On' : '⚡ Torch';
-  } catch {
-    setStatus('Torch unavailable on this camera.', 'error');
-  }
-});
-
-el.scanToggleBtn.addEventListener('click', () => (stream ? stopCamera() : startCamera()));
-el.stopScanBtn.addEventListener('click', stopCamera);
 
 el.manualForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -206,7 +122,7 @@ el.manualForm.addEventListener('submit', async (e) => {
   await addOrIncrementBottle(code, 'manual');
 });
 
-// --- Metadata Lookup & Inventory ---
+// --- Inventory Operations ---
 async function addOrIncrementBottle(barcode, symbology) {
   const existing = bottles.find((b) => b.barcode === barcode);
   if (existing) {
@@ -222,59 +138,6 @@ async function addOrIncrementBottle(barcode, symbology) {
   bottles.unshift(record);
   saveBottles();
   setStatus(`Added "${record.name}"`, 'success');
-}
-
-async function fetchBottleMetadata(barcode, symbology, existing = null) {
-  const now = new Date().toISOString();
-  const base = {
-    id: existing?.id || crypto.randomUUID?.() || String(Date.now()),
-    barcode,
-    symbology: symbology || existing?.symbology || 'unknown',
-    quantity: existing?.quantity ?? 1,
-    scannedAt: existing?.scannedAt || now,
-    updatedAt: now
-  };
-
-  let rawResponse = null;
-
-  try {
-    const res = await fetch(`${OFF_API}${encodeURIComponent(barcode)}.json`);
-    if (res.ok) {
-      rawResponse = await res.json();
-      if (rawResponse?.status === 1 && rawResponse.product) {
-        const p = rawResponse.product;
-        const lastTag = Array.isArray(p.categories_tags) && p.categories_tags.at(-1);
-
-        return {
-          ...base,
-          name: p.product_name || p.product_name_en || p.generic_name || `Bottle (${barcode})`,
-          brand: p.brands || null,
-          volume: p.quantity || null,
-          category: lastTag ? lastTag.replace(/^en:/, '') : (p.categories || null),
-          alcoholAbv: p.nutriments?.alcohol_100g ?? null,
-          origin: p.countries || null,
-          imageUrl: p.image_front_url || p.image_url || p.image_front_small_url || null,
-          source: 'Open Food Facts',
-          rawApiResponse: rawResponse
-        };
-      }
-    }
-  } catch (err) {
-    rawResponse = { error: err.message };
-  }
-
-  return {
-    ...base,
-    name: `Unlisted Bottle (${barcode})`,
-    brand: null,
-    volume: null,
-    category: null,
-    alcoholAbv: null,
-    origin: null,
-    imageUrl: null,
-    source: 'Local Scan',
-    rawApiResponse: rawResponse
-  };
 }
 
 // --- Table Rendering & Row Actions ---
@@ -303,6 +166,7 @@ function renderTable() {
 
   el.tableBody.innerHTML = bottles.map((item, idx) => {
     const sub = [item.barcode, item.brand, item.volume].filter(Boolean).join(' · ');
+    const hasImages = extractAvailableImages(item).length > 0;
     return `
       <tr data-index="${idx}">
         <td>
@@ -318,7 +182,7 @@ function renderTable() {
         </td>
         <td>
           <div class="row-actions">
-            <button type="button" class="icon-btn" data-action="photo" title="View Bottle Photo" ${item.imageUrl ? '' : 'disabled'}>🖼</button>
+            <button type="button" class="icon-btn" data-action="photo" title="View Bottle Photos" ${hasImages ? '' : 'disabled'}>🖼</button>
             <button type="button" class="icon-btn info-btn" data-action="info" title="Bottle Info">ⓘ</button>
           </div>
         </td>
@@ -326,19 +190,52 @@ function renderTable() {
   }).join('');
 }
 
+// --- Modals (Tabbed Photos & Tabbed Info) ---
 function openPhotoModal(item) {
-  el.dialogTitle.textContent = item.name;
-  el.dialogBody.innerHTML = '';
+  const images = extractAvailableImages(item);
+  if (!images.length) return;
 
-  const img = document.createElement('img');
-  img.src = item.imageUrl;
-  img.alt = item.name;
-  img.className = 'bottle-photo';
-  img.onerror = () => {
-    el.dialogBody.innerHTML = `<p class="empty-state">Photo could not be loaded from Open Food Facts.</p>`;
-  };
-  el.dialogBody.appendChild(img);
+  el.dialogTitle.textContent = item.name;
   el.copyJsonBtn.hidden = true;
+  el.dialogBody.innerHTML = `
+    <div class="photo-tabs" role="tablist" id="photoTabBar">
+      ${images.map((img, i) => `
+        <button type="button" class="tab-btn ${i === 0 ? 'active' : ''}" data-img-idx="${i}" role="tab" aria-selected="${i === 0}">
+          ${escapeHtml(img.label)}
+        </button>
+      `).join('')}
+    </div>
+    <div id="photoStage"></div>
+  `;
+
+  const stage = $('photoStage');
+  const showImage = (index) => {
+    const entry = images[index];
+    if (!entry) return;
+    stage.innerHTML = '';
+
+    const img = document.createElement('img');
+    img.src = entry.url;
+    img.alt = `${item.name} -- ${entry.label}`;
+    img.className = 'bottle-photo';
+    img.onerror = () => {
+      stage.innerHTML = `<p class="empty-state">Could not load "${escapeHtml(entry.label)}" image.</p>`;
+    };
+    stage.appendChild(img);
+  };
+
+  $('photoTabBar').addEventListener('click', (e) => {
+    const tabBtn = e.target.closest('button[data-img-idx]');
+    if (!tabBtn) return;
+    $('photoTabBar').querySelectorAll('.tab-btn').forEach((b) => {
+      const active = b === tabBtn;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    showImage(Number(tabBtn.dataset.imgIdx));
+  });
+
+  showImage(0);
   el.dialog.showModal();
 }
 
@@ -346,7 +243,6 @@ function openInfoModal(idx) {
   const item = bottles[idx];
   if (!item) return;
 
-  let activeTab = 'item';
   el.dialogTitle.textContent = item.name;
   el.copyJsonBtn.hidden = false;
 
@@ -372,13 +268,12 @@ function openInfoModal(idx) {
 
   el.dialogBody.querySelectorAll('.tab-btn').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
-      activeTab = tabBtn.dataset.tab;
       el.dialogBody.querySelectorAll('.tab-btn').forEach((b) => {
         const isSel = b === tabBtn;
         b.classList.toggle('active', isSel);
         b.setAttribute('aria-selected', String(isSel));
       });
-      activeJsonText = activeTab === 'item' ? itemJson : rawJson;
+      activeJsonText = tabBtn.dataset.tab === 'item' ? itemJson : rawJson;
       pre.textContent = activeJsonText;
     });
   });
@@ -414,7 +309,7 @@ el.tableBody.addEventListener('click', (e) => {
   if (!btn || !item) return;
 
   const action = btn.dataset.action;
-  if (action === 'photo' && item.imageUrl) {
+  if (action === 'photo') {
     openPhotoModal(item);
   } else if (action === 'info') {
     openInfoModal(idx);
@@ -429,7 +324,7 @@ el.tableBody.addEventListener('click', (e) => {
   }
 });
 
-// --- Import / Export & Dialog ---
+// --- Import / Export & Dialog Controls ---
 el.exportBtn.addEventListener('click', () => {
   const payload = { exportedAt: new Date().toISOString(), count: bottles.length, bottles };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });

@@ -497,3 +497,18 @@ dialog::backdrop {
   border-radius: 10px;
   object-fit: contain;
 }
+
+.photo-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-primary);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.photo-tabs .tab-btn {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
