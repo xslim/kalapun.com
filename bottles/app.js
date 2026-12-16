@@ -1,9 +1,14 @@
+import { readBarcodesFromImageData } from 'https://cdn.jsdelivr.net/npm/zxing-wasm@2.1.0/dist/es/reader/index.js';
+
 const STORAGE_KEY = 'bottle_vault_items_v1';
-const API_SOURCES = [
-  ['Open Food Facts', 'https://world.openfoodfacts.org/api/v2/product/'],
-  ['Open Beauty Facts', 'https://world.openbeautyfacts.org/api/v2/product/'],
-  ['Open Products Facts', 'https://world.openproductsfacts.org/api/v2/product/']
-];
+const OFF_API = 'https://world.openfoodfacts.org/api/v2/product/';
+
+// Only standard retail 1D formats used on wine, beer, and spirits bottles
+const READER_OPTIONS = {
+  tryHarder: true,
+  formats: ['EAN-13', 'EAN-8', 'UPC-A', 'UPC-E'],
+  maxNumberOfSymbols: 1
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,7 +39,6 @@ let stream = null;
 let scanTimer = null;
 let torchOn = false;
 
-// Offscreen canvas fixes iOS WebKit BarcodeDetector failing on raw <video> streams
 const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
@@ -73,19 +77,8 @@ function beep() {
   } catch {}
 }
 
-function getDetector() {
-  if (!('BarcodeDetector' in window)) {
-    setStatus('BarcodeDetector unavailable. Enable Safari → Advanced → Feature Flags → Shape Detection API, or enter manually.', 'error');
-    return null;
-  }
-  return new window.BarcodeDetector();
-}
-
-// --- Camera & Photo Scanning ---
+// --- Camera & Photo Scanning (ZXing WASM) ---
 async function startCamera() {
-  const detector = getDetector();
-  if (!detector) return;
-
   stopCamera();
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -102,13 +95,13 @@ async function startCamera() {
     await el.video.play();
     el.cameraBox.classList.add('active');
     el.scanToggleBtn.textContent = '◉ Scanning…';
-    el.badge.textContent = 'Hold 6–10 in from barcode';
+    el.badge.textContent = 'Align barcode inside frame';
     setStatus();
 
     const caps = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
     el.torchBtn.hidden = !caps.torch;
 
-    scanLoop(detector);
+    scanLoop();
   } catch (err) {
     setStatus(`Camera error: ${err.message || err.name}`, 'error');
   }
@@ -126,32 +119,41 @@ function stopCamera() {
   el.scanToggleBtn.textContent = '⌖ Scan Barcode';
 }
 
-function scanLoop(detector) {
+function scanLoop() {
   const tick = async () => {
     if (!stream) return;
 
-    const { videoWidth: w, videoHeight: h, readyState, HAVE_ENOUGH_DATA } = el.video;
-    if (readyState >= HAVE_ENOUGH_DATA && w > 0) {
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
+    const { videoWidth: vw, videoHeight: vh, readyState, HAVE_ENOUGH_DATA } = el.video;
+    if (readyState >= HAVE_ENOUGH_DATA && vw > 0) {
+      // Crop to the center reticle band (76% width x 40% height) for fast 1D WASM decoding
+      const sx = Math.floor(vw * 0.12);
+      const sy = Math.floor(vh * 0.30);
+      const sw = Math.floor(vw * 0.76);
+      const sh = Math.floor(vh * 0.40);
+
+      if (canvas.width !== sw || canvas.height !== sh) {
+        canvas.width = sw;
+        canvas.height = sh;
       }
-      ctx.drawImage(el.video, 0, 0, w, h);
+
+      ctx.drawImage(el.video, sx, sy, sw, sh, 0, 0, sw, sh);
 
       try {
-        const [hit] = await detector.detect(canvas);
-        if (hit?.rawValue) {
-          const code = hit.rawValue.trim();
+        const imageData = ctx.getImageData(0, 0, sw, sh);
+        const [hit] = await readBarcodesFromImageData(imageData, READER_OPTIONS);
+        if (hit?.text) {
+          const code = hit.text.trim();
           beep();
           stopCamera();
           await addOrIncrementBottle(code, hit.format);
           return;
         }
       } catch (err) {
-        el.badge.textContent = `Scan error: ${err.message}`;
+        el.badge.textContent = `Decoder error: ${err.message}`;
       }
     }
-    scanTimer = setTimeout(tick, 180);
+
+    scanTimer = setTimeout(tick, 150);
   };
   tick();
 }
@@ -159,8 +161,7 @@ function scanLoop(detector) {
 el.photoInput.addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   e.target.value = '';
-  const detector = file && getDetector();
-  if (!detector) return;
+  if (!file) return;
 
   setStatus('Reading barcode from photo…');
   try {
@@ -169,13 +170,15 @@ el.photoInput.addEventListener('change', async (e) => {
     canvas.height = bitmap.height;
     ctx.drawImage(bitmap, 0, 0);
 
-    const [hit] = await detector.detect(canvas);
-    if (!hit?.rawValue) {
+    const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+    const [hit] = await readBarcodesFromImageData(imageData, READER_OPTIONS);
+    if (!hit?.text) {
       setStatus('No barcode found in photo. Try closer framing with good lighting.', 'error');
       return;
     }
+
     beep();
-    await addOrIncrementBottle(hit.rawValue.trim(), hit.format);
+    await addOrIncrementBottle(hit.text.trim(), hit.format);
   } catch (err) {
     setStatus(`Photo decode failed: ${err.message}`, 'error');
   }
@@ -225,39 +228,32 @@ async function addOrIncrementBottle(barcode, symbology) {
 async function fetchBottleMetadata(barcode, symbology) {
   const now = new Date().toISOString();
 
-  for (const [source, baseUrl] of API_SOURCES) {
-    try {
-      const res = await fetch(`${baseUrl}${encodeURIComponent(barcode)}.json`);
-      if (!res.ok) continue;
+  try {
+    const res = await fetch(`${OFF_API}${encodeURIComponent(barcode)}.json`);
+    if (res.ok) {
       const data = await res.json();
-      if (data?.status !== 1 || !data.product) continue;
+      if (data?.status === 1 && data.product) {
+        const p = data.product;
+        const lastTag = Array.isArray(p.categories_tags) && p.categories_tags.at(-1);
 
-      const p = data.product;
-      const lastTag = Array.isArray(p.categories_tags) && p.categories_tags.at(-1);
-
-      return {
-        id: crypto.randomUUID?.() || String(Date.now()),
-        barcode,
-        symbology,
-        quantity: 1,
-        name: p.product_name || p.product_name_en || p.generic_name || `Bottle (${barcode})`,
-        brand: p.brands || null,
-        volume: p.quantity || null,
-        category: lastTag ? lastTag.replace(/^en:/, '') : (p.categories || null),
-        packaging: p.packaging || null,
-        ingredients: p.ingredients_text_en || p.ingredients_text || null,
-        nutritionPer100ml: p.nutriments ? {
-          energyKcal: p.nutriments['energy-kcal_100g'] ?? null,
-          sugarsG: p.nutriments.sugars_100g ?? null,
-          alcoholAbv: p.nutriments.alcohol_100g ?? null
-        } : null,
-        origin: p.countries || null,
-        source,
-        scannedAt: now,
-        updatedAt: now
-      };
-    } catch {}
-  }
+        return {
+          id: crypto.randomUUID?.() || String(Date.now()),
+          barcode,
+          symbology,
+          quantity: 1,
+          name: p.product_name || p.product_name_en || p.generic_name || `Bottle (${barcode})`,
+          brand: p.brands || null,
+          volume: p.quantity || null,
+          category: lastTag ? lastTag.replace(/^en:/, '') : (p.categories || null),
+          alcoholAbv: p.nutriments?.alcohol_100g ?? null,
+          origin: p.countries || null,
+          source: 'Open Food Facts',
+          scannedAt: now,
+          updatedAt: now
+        };
+      }
+    }
+  } catch {}
 
   return {
     id: crypto.randomUUID?.() || String(Date.now()),
@@ -268,9 +264,7 @@ async function fetchBottleMetadata(barcode, symbology) {
     brand: null,
     volume: null,
     category: null,
-    packaging: null,
-    ingredients: null,
-    nutritionPer100ml: null,
+    alcoholAbv: null,
     origin: null,
     source: 'Local Scan',
     scannedAt: now,
