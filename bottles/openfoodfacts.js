@@ -53,14 +53,6 @@ export async function fetchBottleMetadata(barcode, symbology, existing = null) {
   };
 }
 
-function formatImageLabel(key) {
-  return key
-    .replace(/^image_/, '')
-    .replace(/_url$/, '')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase()) || 'Image';
-}
-
 export function extractAvailableImages(item) {
   const images = [];
   const seenUrls = new Set();
@@ -75,24 +67,24 @@ export function extractAvailableImages(item) {
 
   if (p && typeof p === 'object') {
     if (p.selected_images && typeof p.selected_images === 'object') {
-      for (const [category, variants] of Object.entries(p.selected_images)) {
+      for (const [key, variants] of Object.entries(p.selected_images)) {
         const displayMap = variants?.display || variants?.small || variants?.thumb;
         if (displayMap && typeof displayMap === 'object') {
-          const firstLangUrl = Object.values(displayMap).find((u) => typeof u === 'string');
-          add(formatImageLabel(category), firstLangUrl);
+          const firstUrl = Object.values(displayMap).find((u) => typeof u === 'string');
+          add(key, firstUrl);
         }
       }
     }
 
     for (const [key, val] of Object.entries(p)) {
       if (/^image_.*url$/.test(key) && !/_(small|thumb)_url$/.test(key)) {
-        add(formatImageLabel(key), val);
+        add(key, val);
       }
     }
   }
 
   if (item?.imageUrl) {
-    add('Front', item.imageUrl);
+    add('imageUrl', item.imageUrl);
   }
 
   return images;

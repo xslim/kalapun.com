@@ -1,4 +1,3 @@
-// Propagate the cache-busting query string from index.html to imported modules
 const cacheQuery = new URL(import.meta.url).search;
 const [{ BarcodeScanner }, { fetchBottleMetadata, extractAvailableImages }] = await Promise.all([
   import(`./barcode.js${cacheQuery}`),
@@ -21,6 +20,7 @@ const el = {
   statusBar: $('statusBar'),
   tableBody: $('bottleTableBody'),
   summaryMeta: $('summaryMeta'),
+  versionFooter: $('versionFooter'),
   exportBtn: $('exportBtn'),
   importBtn: $('importBtn'),
   importFile: $('importFile'),
@@ -66,6 +66,32 @@ function beep() {
     osc.start();
     osc.stop(audio.currentTime + 0.15);
   } catch {}
+}
+
+// --- Display Server Last-Modified Timestamps ---
+async function showLastModified() {
+  const files = [
+    ['html', window.location.href],
+    ['css', `./style.css${cacheQuery}`],
+    ['app.js', `./app.js${cacheQuery}`],
+    ['barcode.js', `./barcode.js${cacheQuery}`],
+    ['off.js', `./openfoodfacts.js${cacheQuery}`]
+  ];
+
+  const entries = await Promise.all(files.map(async ([label, url]) => {
+    try {
+      const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      const raw = res.headers.get('Last-Modified');
+      if (!raw) return `${label}: --`;
+      const d = new Date(raw);
+      const formatted = d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return `${label}: ${formatted}`;
+    } catch {
+      return `${label}: --`;
+    }
+  }));
+
+  el.versionFooter.textContent = `Modified · ${entries.join('  |  ')}`;
 }
 
 // --- Barcode Scanner Setup ---
@@ -140,13 +166,9 @@ async function addOrIncrementBottle(barcode, symbology) {
   setStatus(`Added "${record.name}"`, 'success');
 }
 
-// --- Table Rendering & Row Actions ---
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"]/g, (ch) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;'
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'
   }[ch]));
 }
 
@@ -155,12 +177,7 @@ function renderTable() {
   el.summaryMeta.textContent = `${bottles.length} ${bottles.length === 1 ? 'item' : 'items'} · ${totalQty} total`;
 
   if (!bottles.length) {
-    el.tableBody.innerHTML = `
-      <tr>
-        <td colspan="3" class="empty-state">
-          No bottles scanned yet. Tap <strong>Scan Barcode</strong> or enter a UPC/EAN above.
-        </td>
-      </tr>`;
+    el.tableBody.innerHTML = `<tr><td colspan="3" class="empty-state">No bottles scanned yet. Tap <strong>Scan Barcode</strong> or enter a UPC/EAN above.</td></tr>`;
     return;
   }
 
@@ -174,14 +191,14 @@ function renderTable() {
           <span class="bottle-sub">${escapeHtml(sub)}</span>
         </td>
         <td>
-          <div class="qty-control">
+          <div class="row">
             <button type="button" class="icon-btn" data-action="dec" title="Decrease" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
             <span class="qty-pill">${item.quantity}</span>
             <button type="button" class="icon-btn" data-action="inc" title="Increase">+</button>
           </div>
         </td>
         <td>
-          <div class="row-actions">
+          <div class="row end">
             <button type="button" class="icon-btn" data-action="photo" title="View Bottle Photos" ${hasImages ? '' : 'disabled'}>🖼</button>
             <button type="button" class="icon-btn info-btn" data-action="info" title="Bottle Info">ⓘ</button>
           </div>
@@ -190,7 +207,7 @@ function renderTable() {
   }).join('');
 }
 
-// --- Modals (Tabbed Photos & Tabbed Info) ---
+// --- Modals ---
 function openPhotoModal(item) {
   const images = extractAvailableImages(item);
   if (!images.length) return;
@@ -198,7 +215,7 @@ function openPhotoModal(item) {
   el.dialogTitle.textContent = item.name;
   el.copyJsonBtn.hidden = true;
   el.dialogBody.innerHTML = `
-    <div class="photo-tabs" role="tablist" id="photoTabBar">
+    <div class="tabs" role="tablist" id="photoTabBar">
       ${images.map((img, i) => `
         <button type="button" class="tab-btn ${i === 0 ? 'active' : ''}" data-img-idx="${i}" role="tab" aria-selected="${i === 0}">
           ${escapeHtml(img.label)}
@@ -252,11 +269,11 @@ function openInfoModal(idx) {
   activeJsonText = itemJson;
 
   el.dialogBody.innerHTML = `
-    <div class="modal-actions">
-      <button type="button" class="btn btn-secondary" id="refetchItemBtn">↻ Re-fetch API</button>
-      <button type="button" class="btn btn-danger" id="deleteItemBtn">🗑 Delete</button>
+    <div class="grid-2">
+      <button type="button" class="btn soft" id="refetchItemBtn">↻ Re-fetch API</button>
+      <button type="button" class="btn danger" id="deleteItemBtn">🗑 Delete</button>
     </div>
-    <div class="segmented-tabs" role="tablist">
+    <div class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="item" role="tab" aria-selected="true">Item JSON</button>
       <button type="button" class="tab-btn" data-tab="raw" role="tab" aria-selected="false">Raw API Response</button>
     </div>
@@ -309,11 +326,9 @@ el.tableBody.addEventListener('click', (e) => {
   if (!btn || !item) return;
 
   const action = btn.dataset.action;
-  if (action === 'photo') {
-    openPhotoModal(item);
-  } else if (action === 'info') {
-    openInfoModal(idx);
-  } else if (action === 'inc') {
+  if (action === 'photo') openPhotoModal(item);
+  else if (action === 'info') openInfoModal(idx);
+  else if (action === 'inc') {
     item.quantity += 1;
     item.updatedAt = new Date().toISOString();
     saveBottles();
@@ -324,7 +339,7 @@ el.tableBody.addEventListener('click', (e) => {
   }
 });
 
-// --- Import / Export & Dialog Controls ---
+// --- Import / Export & Dialog ---
 el.exportBtn.addEventListener('click', () => {
   const payload = { exportedAt: new Date().toISOString(), count: bottles.length, bottles };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -388,3 +403,4 @@ el.copyJsonBtn.addEventListener('click', async () => {
 });
 
 renderTable();
+showLastModified();
