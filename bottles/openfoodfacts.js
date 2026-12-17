@@ -53,6 +53,27 @@ export async function fetchBottleMetadata(barcode, symbology, existing = null) {
   };
 }
 
+function getProductImageBaseUrl(product, barcode) {
+  // Reuse the exact CDN folder path from any existing product image URL if present
+  const existingUrl = [
+    product?.image_front_url,
+    product?.image_url,
+    ...Object.values(product?.selected_images?.front?.display || {})
+  ].find((u) => typeof u === 'string' && u.includes('/images/products/'));
+
+  if (existingUrl) {
+    return existingUrl.replace(/\/[^/]+$/, '');
+  }
+
+  // Fallback: Open Food Facts folder structure (9-digit split or raw barcode)
+  const digits = String(barcode || '').replace(/\D/g, '');
+  if (!digits) return null;
+  const folder = digits.length > 8
+    ? digits.replace(/^(\d{3})(\d{3})(\d{3})(.*)$/, '$1/$2/$3/$4').replace(/\/$/, '')
+    : digits;
+  return `https://images.openfoodfacts.org/images/products/${folder}`;
+}
+
 export function extractAvailableImages(item) {
   const images = [];
   const seenUrls = new Set();
@@ -66,24 +87,42 @@ export function extractAvailableImages(item) {
   };
 
   if (p && typeof p === 'object') {
+    // 1. Structured selected_images (e.g., front, ingredients, nutrition, packaging)
     if (p.selected_images && typeof p.selected_images === 'object') {
       for (const [key, variants] of Object.entries(p.selected_images)) {
         const displayMap = variants?.display || variants?.small || variants?.thumb;
         if (displayMap && typeof displayMap === 'object') {
-          const firstUrl = Object.values(displayMap).find((u) => typeof u === 'string');
-          add(key, firstUrl);
+          for (const [lang, url] of Object.entries(displayMap)) {
+            const tabKey = Object.keys(displayMap).length > 1 ? `${key}.${lang}` : key;
+            add(tabKey, url);
+          }
         }
       }
     }
 
+    // 2. Top-level image_*_url fields (skip small/thumb variants)
     for (const [key, val] of Object.entries(p)) {
       if (/^image_.*url$/.test(key) && !/_(small|thumb)_url$/.test(key)) {
         add(key, val);
       }
     }
+
+    // 3. Raw uploaded images dictionary (p.images: { "1": {...}, "2": {...}, "front_en": {...} })
+    const baseUrl = getProductImageBaseUrl(p, item.barcode);
+    if (baseUrl && p.images && typeof p.images === 'object') {
+      for (const [key, meta] of Object.entries(p.images)) {
+        if (!meta || typeof meta !== 'object') continue;
+        // Numbered keys ("1", "2") are raw uploads; named keys ("front_en") use .rev.400.jpg
+        const url = /^\d+$/.test(key)
+          ? `${baseUrl}/${key}.400.jpg`
+          : (meta.rev ? `${baseUrl}/${key}.${meta.rev}.400.jpg` : null);
+        add(key, url);
+      }
+    }
   }
 
-  if (item?.imageUrl) {
+  // 4. Fallback for older records saved before rawApiResponse was stored
+  if (!images.length && item?.imageUrl) {
     add('imageUrl', item.imageUrl);
   }
 
