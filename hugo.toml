@@ -1,0 +1,18 @@
+baseURL = 'https://kalapun.com/'
+languageCode = 'en'
+title = 'taras kalapun'
+
+[taxonomies]
+tag = 'tags'
+
+[outputs]
+home = ['HTML', 'RSS']
+section = ['HTML']
+taxonomy = ['HTML']
+term = ['HTML']
+
+[outputFormats.RSS]
+baseName = 'feed'
+
+[markup.highlight]
+style = 'github'

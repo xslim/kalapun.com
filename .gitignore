@@ -1,7 +1,6 @@
-_site
-.sass-cache
-.bundle
+/public/
+/resources/_gen/
+.hugo_build.lock
 .DS_Store
 .env
 node_modules
-.jekyll-metadata

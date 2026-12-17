@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if not .IsHome }}{{ .Title }} · {{ end }}{{ site.Title }}</title>
+  <meta name="author" content="{{ site.Data.authors.xslim.name }}">
+  {{ with .Summary }}<meta name="description" content="{{ . | plainify | truncate 160 }}">{{ end }}
+  <link rel="canonical" href="{{ .Permalink }}">
+  <link rel="alternate" type="application/rss+xml" title="{{ site.Title }}" href="/feed.xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><a href="/" class="brand">taras <strong>kalapun</strong></a><a href="/about/">About</a></header>
+  <main>{{ block "main" . }}{{ end }}</main>
+  <footer>
+    <a rel="me" href="https://github.com/xslim">GitHub</a>
+    <a rel="me" href="https://linkedin.com/in/tkalapun">LinkedIn</a>
+    <a href="/feed.xml">RSS</a>
+  </footer>
+</body>
+</html>
