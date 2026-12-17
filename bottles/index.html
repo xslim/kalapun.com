@@ -81,17 +81,65 @@
     <footer class="version-footer" id="versionFooter">Checking file versions…</footer>
   </main>
 
-  <dialog id="jsonDialog" class="surface">
+  <dialog id="jsonDialog" class="surface" closedby="any">
     <div class="dialog-bar between">
       <h3 class="dialog-title" id="dialogTitle">Bottle Details</h3>
-      <button type="button" class="icon-btn" id="closeDialogTop" aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" commandfor="jsonDialog" command="close" aria-label="Close">✕</button>
     </div>
     <div class="dialog-body" id="dialogBody"></div>
     <div class="dialog-bar end">
       <button type="button" class="btn soft" id="copyJsonBtn">Copy JSON</button>
-      <button type="button" class="btn soft" id="closeDialogBottom">Close</button>
+      <button type="button" class="btn soft" commandfor="jsonDialog" command="close">Close</button>
     </div>
   </dialog>
+
+  <!-- Inert HTML Templates -->
+  <template id="emptyRowTpl">
+    <tr>
+      <td colspan="3" class="empty-state">
+        No bottles scanned yet. Tap <strong>Scan Barcode</strong> or enter a UPC/EAN above.
+      </td>
+    </tr>
+  </template>
+
+  <template id="bottleRowTpl">
+    <tr>
+      <td>
+        <span class="bottle-name"></span>
+        <span class="bottle-sub"></span>
+      </td>
+      <td>
+        <div class="row">
+          <button type="button" class="icon-btn" data-action="dec" title="Decrease">−</button>
+          <span class="qty-pill"></span>
+          <button type="button" class="icon-btn" data-action="inc" title="Increase">+</button>
+        </div>
+      </td>
+      <td>
+        <div class="row end">
+          <button type="button" class="icon-btn" data-action="photo" title="View Bottle Photos">🖼</button>
+          <button type="button" class="icon-btn info-btn" data-action="info" title="Bottle Info">ⓘ</button>
+        </div>
+      </td>
+    </tr>
+  </template>
+
+  <template id="photoModalTpl">
+    <div class="tabs" role="tablist" id="photoTabBar"></div>
+    <div id="photoStage"></div>
+  </template>
+
+  <template id="infoModalTpl">
+    <div class="grid-2">
+      <button type="button" class="btn soft" id="refetchItemBtn">↻ Re-fetch API</button>
+      <button type="button" class="btn danger" id="deleteItemBtn">🗑 Delete</button>
+    </div>
+    <div class="tabs" role="tablist" id="infoTabBar">
+      <button type="button" class="tab-btn active" data-tab="item" role="tab" aria-selected="true">Item JSON</button>
+      <button type="button" class="tab-btn" data-tab="raw" role="tab" aria-selected="false">Raw API Response</button>
+    </div>
+    <pre class="json-view" id="modalJsonPre"></pre>
+  </template>
 
   <script>
     const s = document.createElement('script');
