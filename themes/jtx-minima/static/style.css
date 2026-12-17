@@ -1,0 +1,49 @@
+/* Adapted from xslim/jtx-minima. See LICENSE.txt. */
+@font-face {
+  font-family: icons;
+  src: url("/assets/fonts/icons.woff") format("woff");
+}
+body {
+  margin: 0;
+  color: #555;
+  background: #fdfdfd;
+  font: 100 18px/1.5 sans-serif;
+  overflow-wrap: anywhere;
+}
+.wrapper { max-width: 690px; margin: auto; padding: 0 30px; }
+a { color: #307ea9; text-decoration: none; }
+a:hover, a:focus { text-decoration: underline; }
+header { border-bottom: 1px solid #eee; }
+nav, .listing li { display: flex; justify-content: space-between; align-items: baseline; gap: 15px; }
+nav a { font-size: 14px; font-weight: 600; color: #555; text-transform: uppercase; }
+.brand { font-size: 26px; line-height: 56px; letter-spacing: -1px; font-weight: 400; text-transform: none; }
+main.wrapper { padding-block: 30px; }
+footer { border-top: 1px solid #eee; padding: 30px 0; }
+footer a { font: 24px/1 icons; color: #555; margin-right: 8px; }
+footer a:hover { color: #307ea9; text-decoration: none; }
+.listing { padding: 0; margin: 0; list-style: none; }
+.listing li { margin-bottom: 15px; font-weight: 200; }
+time { font-size: 15px; color: #717171; white-space: nowrap; }
+article time { display: block; margin-bottom: 30px; }
+h1, h2, h3, h4, h5, h6 { font-weight: 300; margin: 0 0 15px; }
+h1 { font-size: 42px; letter-spacing: -1px; line-height: 1.1; }
+h2 { font-size: 32px; }
+h3 { font-size: 26px; }
+p, blockquote, pre, figure, ol, ul { margin: 0 0 15px; }
+blockquote { border-left: 4px solid #eee; padding-left: 15px; font-style: italic; }
+img { max-width: 100%; height: auto; }
+pre, code { font: 14px/1.5 Menlo, Monaco, monospace; background: #f9f9f9; border-radius: 3px; }
+code { padding: 1px 5px; }
+pre { padding: 8px 12px; overflow-x: auto; }
+pre code { padding: 0; background: transparent; }
+table { font-size: 80%; border-collapse: collapse; width: 100%; margin-bottom: 20px; table-layout: fixed; }
+td, th { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid #e0e7eb; }
+@media (max-width: 800px) {
+  .wrapper { max-width: 720px; padding-inline: 15px; }
+  h1 { font-size: 36px; }
+  h2 { font-size: 28px; }
+  h3 { font-size: 22px; }
+}
+@media (max-width: 600px) {
+  .listing time { display: none; }
+}

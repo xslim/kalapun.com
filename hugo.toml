@@ -1,3 +1,4 @@
+theme = 'jtx-minima'
 baseURL = 'https://kalapun.com/'
 languageCode = 'en'
 title = 'taras kalapun'

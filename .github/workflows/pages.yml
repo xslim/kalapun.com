@@ -2,8 +2,9 @@ name: Hugo Pages
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,13 +24,19 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/hugo.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/hugo.tar.gz" -C "$RUNNER_TEMP" hugo
           "$RUNNER_TEMP/hugo" --minify --panicOnWarning
+      - name: Check Pages output
+        run: |
+          for file in index.html about/index.html feed.xml sitemap.xml style.css assets/fonts/icons.woff 404.html; do
+            test -s "public/$file" || { echo "Missing $file"; exit 1; }
+          done
+          grep -Fxq kalapun.com public/CNAME
       - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/main'
         with:
           path: public
 
   deploy:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     concurrency: github-pages

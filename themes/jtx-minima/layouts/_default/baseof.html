@@ -11,12 +11,19 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header><a href="/" class="brand">taras <strong>kalapun</strong></a><a href="/about/">About</a></header>
-  <main>{{ block "main" . }}{{ end }}</main>
+  <header>
+    <nav class="wrapper">
+      <a href="/" class="brand">taras <strong>kalapun</strong></a>
+      <a href="/about/">About</a>
+    </nav>
+  </header>
+  <main class="wrapper">{{ block "main" . }}{{ end }}</main>
   <footer>
-    <a rel="me" href="https://github.com/xslim">GitHub</a>
-    <a rel="me" href="https://linkedin.com/in/tkalapun">LinkedIn</a>
-    <a href="/feed.xml">RSS</a>
+    <div class="wrapper">
+      <a rel="me" href="https://github.com/xslim" aria-label="GitHub">&#xe606;</a>
+      <a rel="me" href="https://linkedin.com/in/tkalapun" aria-label="LinkedIn">&#xe605;</a>
+      <a href="/feed.xml" aria-label="RSS">&#xe603;</a>
+    </div>
   </footer>
 </body>
 </html>

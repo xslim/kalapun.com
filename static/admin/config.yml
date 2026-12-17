@@ -1,7 +1,7 @@
 backend:
   name: github
   repo: xslim/kalapun.com
-  branch: master
+  branch: main
   site_url: kalapun.netlify.com
 
 media_folder: static/images
